@@ -85,6 +85,10 @@ We ran each value on the version that offers it:
 | `lz4` | 9.2.2 only | `rdbcompression lz4` | **New in 9.2:** whole-stream LZ4 |
 | `zstd` | 9.2.2 only | `rdbcompression zstd` | **New in 9.2:** whole-stream Zstandard (needs a `BUILD_ZSTD=yes` build) |
 
+Neither new mode has a compression-level setting: Valkey 9.2 always uses
+each codec's default (level 3 for zstd, standard fast mode for lz4), so the
+mode is the only choice a user makes.
+
 All other settings were the same in every run; they are listed in the
 appendix.
 
@@ -303,8 +307,6 @@ next save.
   `BUILD_ZSTD=yes` against a static libzstd 1.4.7 or newer. To check your
   build, run `CONFIG SET rdbcompression zstd`: a build without it returns
   "Zstandard compression is not available in this build" instead of `OK`.
-- There is no compression-level setting; 9.2 uses each codec's default
-  (level 3 for zstd).
 
 ## Methodology and reproducing it
 
