@@ -46,7 +46,8 @@ In plain terms, here is what we found when Valkey saved a snapshot of
 - **zstd shrank the snapshot to about a third of its size.** The
   uncompressed file was 113 MB. With zstd it was 36 MB; with lz4, 62 MB.
 - **The default setting did almost nothing for this data.** With the default
-  (`rdbcompression yes`), the file was still 113 MB. The default compresses
+  (`rdbcompression yes`), the file was still 113 MB. That default is also the
+  best option Valkey 9.1 offers: its only other choice is no compression. The default compresses
   each value separately, and a single stock quote is too short to compress,
   so Valkey tries, fails, and stores it as is.
 - **That failed attempt isn't free.** Saving with the default took about four
