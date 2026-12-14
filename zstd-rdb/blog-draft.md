@@ -40,38 +40,42 @@ compression should differ the most.
 
 ## Key findings
 
-Measured on 2 million market-data keys, median of 5 runs:
+In plain terms, here is what we found when Valkey saved a snapshot of
+2 million stock quotes:
 
-| | Flat quotes | Quote hashes | Tick history | Random bytes |
-|---|---:|---:|---:|---:|
-| File size, `zstd` vs `no` | **−69%** | **−78%** | **−66%** | −8% |
-| File size, `lz4` vs `no` | −45% | −65% | −46% | −3% |
-| File size, `yes` (LZF default) vs `no` | 0% | −0.4% | 0% | 0% |
-| Save CPU, `yes` → `zstd` | 2.34 → 1.19 s | 2.77 → 1.28 s | 0.28 → 0.55 s | 1.99 → 1.77 s |
+- **zstd shrank the snapshot to about a third of its size.** The
+  uncompressed file was 113 MB. With zstd it was 36 MB; with lz4, 62 MB.
+- **The default setting did almost nothing for this data.** With the default
+  (`rdbcompression yes`), the file was still 113 MB. The default compresses
+  each value separately, and a single stock quote is too short to compress,
+  so Valkey tries, fails, and stores it as is.
+- **That failed attempt isn't free.** Saving with the default took about four
+  times as much processor (CPU) time as saving with no compression at all:
+  2.3 seconds instead of 0.6.
+- **zstd was both smaller and cheaper than the default.** It used about half
+  the processor time of the default (1.2 seconds) and produced a file a third
+  the size. zstd compresses the whole file at once, so it can find the
+  patterns that repeat across millions of quotes: the same ticker symbols,
+  similar prices, timestamps that start with the same digits.
+- **Restarting from a compressed file was not slower.** Valkey has to unpack
+  the file when it starts, but it also has less to read, and in our tests the
+  two balanced out or favoured compression slightly.
+- **Data that is already random barely compresses.** For random bytes (like
+  encrypted or already-compressed values), zstd saved only 8%.
 
-- **zstd produced the smallest files:** 66–78% smaller than uncompressed on
-  market data. lz4 cut 45–65%. The default LZF cut under 1%.
-- **zstd used about half the save CPU of the default on quote data.** LZF
-  attempts to compress every string longer than 20 bytes; quote values are
-  just over that size and almost never compress, so the work is discarded.
-  On tick histories, whose entries are under 20 bytes, LZF does nothing and
-  costs nothing, and zstd adds 0.27 s.
-- **On quote data, zstd used less CPU than lz4 and produced smaller files.**
-  On random data, lz4 used less CPU.
-- **Compressed files loaded as fast or faster** than uncompressed ones: lz4
-  13–20% faster, zstd 5–19% faster. Loading from slow storage was not tested.
-- **On incompressible data,** zstd still saved 8% (key names and file
-  structure), using slightly less CPU than LZF.
+The other two datasets (quotes stored as hashes, and trade histories) showed
+the same pattern, with zstd files 66–78% smaller than uncompressed.
 
-**Bottom line:** for workloads made of many small values, switching from the
-default `rdbcompression yes` to `zstd` made snapshots 3–4.5× smaller while
-using less CPU per save. `lz4` is the option that needs no special build and
-gives the fastest loads. zstd requires a Valkey build with `BUILD_ZSTD=yes`
-(see [Turning it on](#turning-it-on)), and files written with `lz4` or `zstd`
-cannot be read by 9.1 (see [Before you downgrade](#before-you-downgrade)).
+**Bottom line:** if your Valkey data is made of many small values, switching
+from the default `rdbcompression yes` to `zstd` gives you snapshots 3–4.5×
+smaller and uses less processor time to write them. `lz4` compresses less
+but works in every Valkey 9.2 build and gives the fastest restarts. zstd
+needs a Valkey build compiled with zstd support (see
+[Turning it on](#turning-it-on)), and files written with `lz4` or `zstd`
+cannot be read by Valkey 9.1 (see [Before you downgrade](#before-you-downgrade)).
 
-The rest of this post covers how we tested, the full results per dataset,
-and how to reproduce them.
+The rest of this post covers how we tested, the full results for each
+dataset, and how to reproduce them.
 
 ## What we varied
 
@@ -183,12 +187,25 @@ AAPL prices in the examples above are illustrative.)
 
 ## Results
 
+### Summary
+
+Medians of 5 runs, 2 million keys per dataset (13,292 for tick history):
+
+| | Flat quotes | Quote hashes | Tick history | Random bytes |
+|---|---:|---:|---:|---:|
+| File size, `zstd` vs `no` | **−69%** | **−78%** | **−66%** | −8% |
+| File size, `lz4` vs `no` | −45% | −65% | −46% | −3% |
+| File size, `yes` (LZF default) vs `no` | 0% | −0.4% | 0% | 0% |
+| Save CPU, `yes` → `zstd` | 2.34 → 1.19 s | 2.77 → 1.28 s | 0.28 → 0.55 s | 1.99 → 1.77 s |
+
+### Full results per dataset
+
 Medians of 5 runs on Valkey 9.2.2. `no` and `yes` behave identically in 9.1.0:
 we ran both versions as a control, and the file sizes matched to the byte.
 The CPU column is what the save actually cost, measured from the forked child
 process that does the work.
 
-### Flat quotes (2M string keys)
+#### Flat quotes (2M string keys)
 
 | `rdbcompression` | RDB size | vs `no` | Save CPU (s) | Load (s) |
 |---|---:|---:|---:|---:|
@@ -197,7 +214,7 @@ process that does the work.
 | `lz4` *(new)* | 61.6 MB | −45% | 1.44 | **0.67** |
 | `zstd` *(new)* | **35.6 MB** | **−69%** | 1.19 | 0.80 |
 
-### Quote hashes (2M hashes, 5 fields each)
+#### Quote hashes (2M hashes, 5 fields each)
 
 | `rdbcompression` | RDB size | vs `no` | Save CPU (s) | Load (s) |
 |---|---:|---:|---:|---:|
@@ -206,7 +223,7 @@ process that does the work.
 | `lz4` *(new)* | 63.5 MB | −65% | 1.82 | **1.34** |
 | `zstd` *(new)* | **40.2 MB** | **−78%** | 1.28 | 1.47 |
 
-### Tick history (13k sorted sets × 200 ticks)
+#### Tick history (13k sorted sets × 200 ticks)
 
 | `rdbcompression` | RDB size | vs `no` | Save CPU (s) | Load (s) |
 |---|---:|---:|---:|---:|
@@ -215,7 +232,7 @@ process that does the work.
 | `lz4` *(new)* | 31.4 MB | −46% | 0.69 | **0.52** |
 | `zstd` *(new)* | **19.7 MB** | **−66%** | 0.55 | 0.55 |
 
-### Random bytes (incompressible control)
+#### Random bytes (incompressible control)
 
 | `rdbcompression` | RDB size | vs `no` | Save CPU (s) | Load (s) |
 |---|---:|---:|---:|---:|
