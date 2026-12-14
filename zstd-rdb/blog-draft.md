@@ -287,8 +287,7 @@ needs a full sync, or a snapshot is shipped to another region for disaster
 recovery, the RDB crosses the wire, and cloud providers bill inter-region
 transfer per gigabyte. At the ratios above, a quote cache that ships a 100 GB
 snapshot with today's default would ship roughly 22–31 GB with zstd. This
-benchmark measured files on disk, not replication traffic; 9.2's separate
-`repl-compression` setting covers the replication stream itself.
+benchmark measured files on disk, not replication traffic.
 
 ## Turning it on
 
@@ -317,8 +316,8 @@ next save.
 - Fixed settings: see the appendix.
 - Each cell: `BGSAVE`, wall time until `rdb_bgsave_in_progress:0`, CPU from
   `used_cpu_*` plus `used_cpu_*_children`. Each file is then loaded by a fresh
-  server (cold and warm), the time read from the `DB loaded from disk` log line,
-  and the key count checked against the original.
+  server, the time read from the `DB loaded from disk` log line, and the key
+  count checked against the original.
 - 5 repetitions per cell, median reported.
 
 Everything is in
