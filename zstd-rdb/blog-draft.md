@@ -86,7 +86,7 @@ We ran each value on the version that offers it:
 | `zstd` | 9.2.2 only | `rdbcompression zstd` | **New in 9.2:** whole-stream Zstandard (needs a `BUILD_ZSTD=yes` build) |
 
 All other settings were the same in every run; they are listed in the
-[appendix](#appendix-settings-held-constant).
+appendix.
 
 ## Why market data
 
@@ -308,7 +308,7 @@ next save.
 - GitHub Actions `ubuntu-24.04` runner: 4 vCPU Intel Xeon 6975P-C, 15 GiB RAM.
   A shared cloud VM, not dedicated hardware: absolute times on your hardware
   will differ, and file sizes won't.
-- Fixed settings: see the [appendix](#appendix-settings-held-constant).
+- Fixed settings: see the appendix.
 - Each cell: `BGSAVE`, wall time until `rdb_bgsave_in_progress:0`, CPU from
   `used_cpu_*` plus `used_cpu_*_children`. Each file is then loaded by a fresh
   server (cold and warm), the time read from the `DB loaded from disk` log line,
