@@ -71,8 +71,7 @@ from the default `rdbcompression yes` to `zstd` gives you snapshots 3–4.5×
 smaller and uses less processor time to write them. `lz4` compresses less
 but works in every Valkey 9.2 build and gives the fastest restarts. zstd
 needs a Valkey build compiled with zstd support (see
-[Turning it on](#turning-it-on)), and files written with `lz4` or `zstd`
-cannot be read by Valkey 9.1 (see [Before you downgrade](#before-you-downgrade)).
+[Turning it on](#turning-it-on)).
 
 The rest of this post covers how we tested, the full results for each
 dataset, and how to reproduce them.
