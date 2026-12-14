@@ -5,10 +5,10 @@ description = "We benchmarked Valkey 9.2's new whole-stream lz4 and zstd RDB com
 authors = ["TBD"]
 +++
 
-Valkey 9.2 quietly changed one of the oldest settings in the config file.
-`rdbcompression` used to be a yes/no switch: `yes` meant compressing each
-string in the snapshot individually with LZF. In 9.2 it also accepts `lz4`
-and `zstd`, which compress the *whole* RDB stream at once
+Valkey 9.2 adds two new values for `rdbcompression`. In 9.1 the setting
+accepts `yes` (compress each string in the snapshot individually with LZF) or
+`no`. In 9.2 it also accepts `lz4` and `zstd`, which compress the whole RDB
+stream at once
 ([#3531](https://github.com/valkey-io/valkey/pull/3531),
 [#3798](https://github.com/valkey-io/valkey/pull/3798)).
 
