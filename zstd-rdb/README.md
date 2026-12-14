@@ -54,7 +54,7 @@ passwordless sudo for the cold-cache drop):
 ```sh
 cd zstd-rdb
 bash build.sh
-REPS=3 FORKLESS=1 bash run_bench.sh
+REPS=5 bash run_bench.sh
 python3 summarize.py results/results.csv
 ```
 

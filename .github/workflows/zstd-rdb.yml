@@ -14,7 +14,7 @@ on:
         default: ""
       forkless:
         description: "Also run a 9.2 forkless-snapshot axis (1/0)"
-        default: "1"
+        default: "0"
   push:
     paths: ["zstd-rdb/**", ".github/workflows/zstd-rdb.yml"]
 
@@ -36,7 +36,7 @@ jobs:
           REPS: ${{ inputs.reps || '1' }}
           DATASETS: ${{ inputs.datasets || 'flat hash ticks random' }}
           COUNT: ${{ inputs.count || (github.event_name == 'push' && '200000' || '') }}
-          FORKLESS: ${{ inputs.forkless || '1' }}
+          FORKLESS: ${{ inputs.forkless || '0' }}
         run: bash run_bench.sh
       - name: Summarize
         run: python3 summarize.py results/results.csv | tee -a "$GITHUB_STEP_SUMMARY"
