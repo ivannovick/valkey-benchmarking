@@ -334,7 +334,6 @@ storage.
 - We tested small-value workloads. Data with long, repetitive strings (JSON
   documents, for example) is where per-string LZF does work, and the gap to
   zstd will be smaller there.
-- This is RDB files only. Replication-stream compression is a separate feature.
 
 ## Appendix: settings held constant
 
