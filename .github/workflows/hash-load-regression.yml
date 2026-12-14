@@ -1,0 +1,29 @@
+name: hash-load-regression
+
+on:
+  push:
+    branches: [hash-load-regression]
+    paths: ["hash-load-regression/**", ".github/workflows/hash-load-regression.yml"]
+
+jobs:
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q build-essential pkg-config
+          sudo apt-get install -y -q linux-tools-common linux-tools-$(uname -r) || echo "perf unavailable"
+          sudo sysctl -w kernel.perf_event_paranoid=-1 || true
+          sudo sysctl -w kernel.kptr_restrict=0 || true
+      - name: Run repro
+        run: bash hash-load-regression/run.sh
+      - name: Summary
+        if: always()
+        run: cat hash-load-regression/results/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hash-load-regression-${{ github.run_id }}
+          path: hash-load-regression/results/
