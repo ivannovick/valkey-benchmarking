@@ -12,11 +12,68 @@ stream at once
 ([#3531](https://github.com/valkey-io/valkey/pull/3531),
 [#3798](https://github.com/valkey-io/valkey/pull/3798)).
 
-The release notes say zstd "offers better compression ratios than LZ4". That
-much nobody will argue with. What we wanted to know was everything else: what
-it costs in CPU, whether it changes load time, and how it compares with the
-LZF default most deployments run today. So we measured it on a workload where
-we expected the difference to be largest: market data.
+## Why this matters
+
+An RDB file is Valkey's snapshot of everything in memory, and it gets moved
+around a lot:
+
+- **Restarts and recovery:** Valkey reloads the RDB to rebuild its dataset.
+- **Backups:** RDB files are copied to object storage and kept for disaster
+  recovery.
+- **Replication:** when a replica joins or falls too far behind, the primary
+  sends it a full RDB snapshot over the network.
+- **Cross-region copies:** snapshots shipped to another region for disaster
+  recovery, where cloud providers bill data transfer per gigabyte.
+
+Every byte in the snapshot is written to disk, stored, and often sent across
+a network, so a smaller file directly lowers storage and transfer costs. The
+cost of compression is CPU time while the snapshot is written.
+
+Until 9.2, the only option was per-string LZF, which is on by default. The
+9.2 release notes say zstd "offers better compression ratios than LZ4", but
+we found no published compression ratios, CPU costs or load times for the
+new modes. This post measures all three, against the LZF default that most
+deployments run today.
+
+We used market data (stock quotes and trade histories) because it is a common
+Valkey workload in trading and risk systems, and because it is made of
+millions of short values, the case where per-string and whole-stream
+compression should differ the most.
+
+## Key findings
+
+Measured on 2 million market-data keys, median of 5 runs:
+
+| | Flat quotes | Quote hashes | Tick history | Random bytes |
+|---|---:|---:|---:|---:|
+| File size, `zstd` vs `no` | **−69%** | **−78%** | **−66%** | −8% |
+| File size, `lz4` vs `no` | −45% | −65% | −46% | −3% |
+| File size, `yes` (LZF default) vs `no` | 0% | −0.4% | 0% | 0% |
+| Save CPU, `yes` → `zstd` | 2.34 → 1.19 s | 2.77 → 1.28 s | 0.28 → 0.55 s | 1.99 → 1.77 s |
+
+- **zstd produced the smallest files:** 66–78% smaller than uncompressed on
+  market data. lz4 cut 45–65%. The default LZF cut under 1%.
+- **zstd used about half the save CPU of the default on quote data.** LZF
+  attempts to compress every string longer than 20 bytes; quote values are
+  just over that size and almost never compress, so the work is discarded.
+  On tick histories, whose entries are under 20 bytes, LZF does nothing and
+  costs nothing, and zstd adds 0.27 s.
+- **On quote data, zstd used less CPU than lz4 and produced smaller files.**
+  On random data, lz4 used less CPU.
+- **Compressed files loaded as fast or faster** than uncompressed ones: lz4
+  13–20% faster, zstd 5–19% faster. Loading from slow storage was not tested.
+- **On incompressible data,** zstd still saved 8% (key names and file
+  structure), using slightly less CPU than LZF.
+
+**Bottom line:** for workloads made of many small values, switching from the
+default `rdbcompression yes` to `zstd` made snapshots 3–4.5× smaller while
+using less CPU per save. `lz4` is the option that needs no special build and
+gives the fastest loads. zstd requires a Valkey build with `BUILD_ZSTD=yes`
+(see [Turning it on](#turning-it-on)), and files written with `lz4` or `zstd`
+cannot be read by 9.1 (see [Before you downgrade](#before-you-downgrade)).
+
+The rest of this post covers how we tested, the full results per dataset,
+and how to reproduce them.
 
 ## What we varied
 
@@ -44,20 +101,6 @@ All other settings were left at their defaults, including the
 `hash-max-listpack-*` and `zset-max-listpack-*` encoding thresholds. The 9.1
 runs are a control: if `no` and `yes` produced different files on 9.1 and 9.2,
 something other than compression would have changed. They matched to the byte.
-
-## TL;DR
-
-On 2 million market-data quotes:
-
-- **zstd made the RDB file 69–78% smaller.** lz4: 45–65%. The legacy LZF
-  default: under 1%.
-- **zstd used about half the CPU of the default `rdbcompression yes`.** LZF
-  tries to compress every string longer than 20 bytes, and on short quote
-  values it almost never succeeds, so that CPU is wasted.
-- **Compressed files loaded no slower than uncompressed ones, and usually faster:**
-  lz4 13–20% faster, zstd 5–19% faster.
-- **On incompressible data,** zstd still trimmed 8% (key names and RDB
-  structure) at slightly less CPU than LZF.
 
 ## Why market data
 
