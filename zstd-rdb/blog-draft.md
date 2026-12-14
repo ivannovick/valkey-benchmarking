@@ -8,9 +8,7 @@ authors = ["TBD"]
 Valkey 9.2 adds two new values for `rdbcompression`. In 9.1 the setting
 accepts `yes` (compress each string in the snapshot individually with LZF) or
 `no`. In 9.2 it also accepts `lz4` and `zstd`, which compress the whole RDB
-stream at once
-([#3531](https://github.com/valkey-io/valkey/pull/3531),
-[#3798](https://github.com/valkey-io/valkey/pull/3798)).
+stream at once.
 
 ## Why this matters
 
@@ -31,7 +29,7 @@ cost of compression is CPU time while the snapshot is written.
 
 Until 9.2, the only option was per-string LZF, which is on by default. This
 post measures the compression ratio, CPU cost and load time of the new `lz4`
-and `zstd` modes, against the LZF default that most deployments run today.
+and `zstd` modes, against the LZF default that existed before 9.2 was released.
 
 We used market data (stock quotes and trade histories) because it is a common
 Valkey workload in trading and risk systems, and because it is made of
@@ -65,10 +63,8 @@ The other two datasets (quotes stored as hashes, and trade histories) showed
 the same pattern, with zstd files 66–78% smaller than uncompressed.
 
 **Bottom line:** if your Valkey data is made of many small values, switching
-from the default `rdbcompression yes` to `zstd` gives you snapshots 3–4.5×
-smaller and uses less processor time to write them. `lz4` compresses less
-but works in every Valkey 9.2 build and gives the fastest restarts. zstd
-needs a Valkey build compiled with zstd support.
+from the default `rdbcompression yes` to `zstd` gives you smaller
+snapshots and uses less processor time to write them. zstd needs a Valkey build compiled with zstd support.
 
 The rest of this post covers how we tested, the full results for each
 dataset, and how to reproduce them.
