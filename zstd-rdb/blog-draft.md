@@ -135,6 +135,12 @@ SET q:AAPL:Q "187.42|187.43|300|500|1765463309123"
           #                 size size
 ```
 
+- **Key:** `q:AAPL:Q`: `q` for "quote", the stock symbol (`AAPL`), and the
+  exchange it was quoted on (`Q` = Nasdaq). Each stock has one key per
+  exchange.
+- **Value:** the whole quote in one string: bid price, ask price, bid size,
+  ask size, timestamp.
+
 This is the simplest way to cache a quote: one key, one small string (about
 32 bytes). Two million of them is two million small strings.
 
@@ -144,6 +150,10 @@ stored as a Valkey hash, so each field can be read or updated on its own:
 ```
 HSET quote:AAPL:Q bid 187.42 ask 187.43 bidsz 300 asksz 500 ts 1765463309123
 ```
+
+- **Key:** `quote:AAPL:Q`: same symbol and exchange as above.
+- **Value:** a hash with five named fields (`bid`, `ask`, `bidsz`, `asksz`,
+  `ts`), each holding one number.
 
 Valkey stores a small hash like this as a single compact block (a "listpack"),
 and whole numbers such as sizes and timestamps as binary integers rather than
@@ -156,6 +166,10 @@ come back in time order, and each member is `price|size|sequence`:
 ```
 ZADD ticks:AAPL 1765463291225 "187.42|100|0" 1765463291603 "187.41|1000|1" ...
 ```
+
+- **Key:** `ticks:AAPL`: one key per stock symbol.
+- **Value:** a sorted set of 200 entries. Each entry's score is its timestamp,
+  and its member is `price|size|sequence number`.
 
 That's fewer keys (13,292), but each one is big: 200 entries, 2.66 million
 in total.
