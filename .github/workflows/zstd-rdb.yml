@@ -1,0 +1,49 @@
+name: zstd-rdb benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: "Repetitions per cell (median is reported)"
+        default: "3"
+      datasets:
+        description: "Space-separated: flat hash ticks random"
+        default: "flat hash ticks random"
+      count:
+        description: "Keys per dataset (blank = generator default)"
+        default: ""
+      forkless:
+        description: "Also run a 9.2 forkless-snapshot axis (1/0)"
+        default: "1"
+  push:
+    paths: ["zstd-rdb/**", ".github/workflows/zstd-rdb.yml"]
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: zstd-rdb
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build deps
+        run: sudo apt-get update -q && sudo apt-get install -y -q build-essential pkg-config libzstd-dev bc
+      - name: Build Valkey 9.1.0 and 9.2.2 (BUILD_ZSTD=yes)
+        run: bash build.sh
+      - name: Run benchmark
+        env:
+          REPS: ${{ inputs.reps || '1' }}
+          DATASETS: ${{ inputs.datasets || 'flat hash ticks random' }}
+          COUNT: ${{ inputs.count || (github.event_name == 'push' && '200000' || '') }}
+          FORKLESS: ${{ inputs.forkless || '1' }}
+        run: bash run_bench.sh
+      - name: Summarize
+        run: python3 summarize.py results/results.csv | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ github.run_id }}
+          path: |
+            zstd-rdb/results/
+            zstd-rdb/bin/*.log

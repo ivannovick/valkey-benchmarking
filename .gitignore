@@ -1,0 +1,5 @@
+zstd-rdb/bin/
+zstd-rdb/src-valkey/
+zstd-rdb/work/
+zstd-rdb/results/
+__pycache__/
