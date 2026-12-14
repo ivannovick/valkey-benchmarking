@@ -58,7 +58,7 @@ In plain terms, here is what we found when Valkey saved a snapshot of
 - **Restarting from a compressed file was not slower.** Valkey has to unpack
   the file when it starts, but it also has less to read, and in our tests the
   two balanced out or favoured compression slightly.
-- **Data that is already random barely compresses.** For random bytes (like
+- **As a control test, data that is already random barely compresses.** For random bytes (like
   encrypted or already-compressed values), zstd saved only 8%.
 
 The other two datasets (quotes stored as hashes, and trade histories) showed
