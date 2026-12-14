@@ -35,7 +35,7 @@ VERSIONS="$V91 $V92"
 
 mkdir -p "$OUT" "$WORK"
 CSV=$OUT/results.csv
-echo "version,mode,dataset,rep,status,keys,used_memory,bytes,save_sec,cpu_sec,load_cold_sec,load_warm_sec" >"$CSV"
+echo "version,mode,dataset,rep,status,keys,used_memory,bytes,save_sec,cpu_sec,load_cold_sec,load_warm_sec,save_type" >"$CSV"
 
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 now() { date +%s.%N; }
@@ -59,8 +59,8 @@ fi
     for v in $V91 $V92; do
         echo "$v: $("$BIN/$v/valkey-server" --version)"
     done
-    lz4h=$HERE/src-valkey/$V92/deps/lz4/lib/lz4.h
-    [ -f "$lz4h" ] && echo "lz4 (vendored): $(awk '/define LZ4_VERSION_(MAJOR|MINOR|RELEASE) /{printf "%s.", $3}' "$lz4h" | sed 's/\.$//')"
+    lz4h=$(find "$HERE/src-valkey/$V92/deps" -name lz4.h 2>/dev/null | head -1)
+    [ -n "$lz4h" ] && echo "lz4 (vendored): $(awk '/define LZ4_VERSION_(MAJOR|MINOR|RELEASE) /{printf "%s.", $3}' "$lz4h" | sed 's/\.$//')"
     echo "page cache drop: $CAN_DROP"
     echo "reps: $REPS"
 } | tee "$OUT/env.txt" >&2
@@ -143,7 +143,7 @@ for ds in $DATASETS; do
         for mode in ${MODES[$v]}; do
             if ! out=$(cli "$WPORT" CONFIG SET rdbcompression "$mode" 2>&1) || [ "$out" != OK ]; then
                 log "SKIP $v/$mode/$ds: CONFIG SET rdbcompression $mode -> $out"
-                echo "$v,$mode,$ds,0,SKIPPED:${out//,/;},$keys,$mem,,,,," >>"$CSV"
+                echo "$v,$mode,$ds,0,SKIPPED:${out//,/;},$keys,$mem,,,,,," >>"$CSV"
                 continue
             fi
             for rep in $(seq 1 "$REPS"); do
@@ -153,6 +153,7 @@ for ds in $DATASETS; do
                 while [ "$(info_field "$WPORT" persistence rdb_bgsave_in_progress)" != 0 ]; do sleep 0.01; done
                 t1=$(now); cpu1=$(total_cpu "$WPORT")
                 st=$(info_field "$WPORT" persistence rdb_last_bgsave_status)
+                stype=$(info_field "$WPORT" persistence rdb_last_bgsave_type)
                 [ "$st" = ok ] || { log "BGSAVE failed: $v/$mode/$ds"; tail "$wdir/server.log" >&2; exit 1; }
                 bytes=$(stat -c %s "$wdir/dump.rdb")
                 save=$(echo "$t1 - $t0" | bc -l); cpu=$(echo "$cpu1 - $cpu0" | bc -l)
@@ -167,8 +168,8 @@ for ds in $DATASETS; do
                 if [ "$(cat "$ldir/keys")" != "$keys" ]; then
                     log "FATAL: $v/$mode/$ds loaded $(cat "$ldir/keys") keys, expected $keys"; exit 1
                 fi
-                printf '%s,%s,%s,%d,ok,%s,%s,%s,%.3f,%.3f,%s,%s\n' "$v" "$mode" "$ds" "$rep" \
-                    "$keys" "$mem" "$bytes" "$save" "$cpu" "$cold" "$warm" | tee -a "$CSV" >&2
+                printf '%s,%s,%s,%d,ok,%s,%s,%s,%.3f,%.3f,%s,%s,%s\n' "$v" "$mode" "$ds" "$rep" \
+                    "$keys" "$mem" "$bytes" "$save" "$cpu" "$cold" "$warm" "${stype:-fork}" | tee -a "$CSV" >&2
             done
         done
         stop_server "$WPORT" "$wpid"
