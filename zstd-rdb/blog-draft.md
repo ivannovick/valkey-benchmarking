@@ -1,0 +1,213 @@
++++
+title = "zstd RDB compression in Valkey 9.2: 78% smaller snapshots, and less CPU than the default"
+date = 2026-12-XX
+description = "We benchmarked Valkey 9.2's new whole-stream lz4 and zstd RDB compression against the per-string LZF that 9.1 offered, on market-data-shaped datasets."
+authors = ["TBD"]
++++
+
+Valkey 9.2 quietly changed one of the oldest settings in the config file.
+`rdbcompression` used to be a yes/no switch: `yes` meant compressing each
+string in the snapshot individually with LZF. In 9.2 it also accepts `lz4`
+and `zstd`, which compress the *whole* RDB stream at once
+([#3531](https://github.com/valkey-io/valkey/pull/3531),
+[#3798](https://github.com/valkey-io/valkey/pull/3798)).
+
+The release notes say zstd "offers better compression ratios than LZ4". That
+much nobody will argue with. What we wanted to know was everything else: what
+it costs in CPU, whether it changes load time, and how it compares with the
+LZF default most deployments run today. So we measured it on a workload where
+we expected the difference to be largest: market data.
+
+## TL;DR
+
+On 2 million market-data quotes:
+
+- **zstd made the RDB file 69–78% smaller.** lz4: 45–65%. The legacy LZF
+  default: under 1%.
+- **zstd used about half the CPU of the default `rdbcompression yes`.** LZF
+  tries to compress every string longer than 20 bytes, and on short quote
+  values it almost never succeeds, so that CPU is wasted.
+- **Compressed files loaded no slower than uncompressed ones, and usually faster:**
+  lz4 13–20% faster, zstd 5–19% faster.
+- **On incompressible data,** zstd still trimmed 8% (key names and RDB
+  structure) at slightly less CPU than LZF.
+
+## Why market data
+
+Legacy RDB compression works one string at a time and skips anything of 20
+bytes or less. A quote is a pile of short values: a bid of `22.81`, a size of
+`500`, a timestamp. Each one alone is too small or too random to compress.
+Across millions of keys, though, the data is extremely repetitive: the same
+ticker roots, prices clustered in the same ranges, timestamps that share their
+leading digits. Only a compressor that sees the whole stream can exploit that.
+
+That makes market data close to a best case for whole-stream compression and
+a worst case for LZF. It is also a real Valkey workload: quote caches, last-value
+caches and tick stores in trading and risk systems.
+
+## The datasets
+
+All data comes from a [generator](https://github.com/ivannovick/valkey-benchmarking/tree/main/zstd-rdb)
+with a fixed seed, so anyone can reproduce it byte for byte. It uses 13,292 real
+US ticker symbols from the Nasdaq Trader symbol directory and **synthetic**
+quotes: prices clustered under $100, penny ticks, bids and asks usually one tick
+apart, round-lot sizes, millisecond timestamps. We deliberately avoided both
+uniform random prices (which understate compression) and repeated values (which
+overstate it).
+
+| Dataset | Shape | Keys |
+|---|---|---:|
+| **flat** | `q:AAPL:Q` → `"22.81\|22.82\|100\|500\|1765463309123"` | 2,000,000 |
+| **hash** | `quote:AAPL:Q` → `HSET bid ask bidsz asksz ts` | 2,000,000 |
+| **ticks** | `ticks:AAPL` → sorted set of 200 ticks, score = timestamp | 13,292 (2.66M members) |
+| **random** | `rnd:N` → 64 random bytes | 2,000,000 |
+
+Flat and hash cover the same instruments: every symbol on 12 venues
+(~160k equity quotes), then OCC-format option contracts
+(`AAPL  251219C00190000`) written off the same roots.
+
+## Results
+
+Medians of 5 runs on Valkey 9.2.2. `no` and `yes` behave identically in 9.1.0:
+we ran both versions as a control, and the file sizes matched to the byte.
+The CPU column is what the save actually cost, measured from the forked child
+process that does the work.
+
+### Flat quotes (2M string keys)
+
+| `rdbcompression` | RDB size | vs `no` | Save CPU (s) | Load (s) |
+|---|---:|---:|---:|---:|
+| `no` | 113.0 MB | — | 0.55 | 0.84 |
+| `yes` (LZF, default) | 113.0 MB | 0% | **2.34** | 0.83 |
+| `lz4` *(new)* | 61.6 MB | −45% | 1.44 | **0.67** |
+| `zstd` *(new)* | **35.6 MB** | **−69%** | 1.19 | 0.80 |
+
+### Quote hashes (2M hashes, 5 fields each)
+
+| `rdbcompression` | RDB size | vs `no` | Save CPU (s) | Load (s) |
+|---|---:|---:|---:|---:|
+| `no` | 183.3 MB | — | 0.74 | 1.62 |
+| `yes` (LZF, default) | 182.6 MB | −0.4% | **2.77** | 1.62 |
+| `lz4` *(new)* | 63.5 MB | −65% | 1.82 | **1.34** |
+| `zstd` *(new)* | **40.2 MB** | **−78%** | 1.28 | 1.47 |
+
+### Tick history (13k sorted sets × 200 ticks)
+
+| `rdbcompression` | RDB size | vs `no` | Save CPU (s) | Load (s) |
+|---|---:|---:|---:|---:|
+| `no` | 57.6 MB | — | 0.28 | 0.60 |
+| `yes` (LZF, default) | 57.6 MB | 0% | 0.28 | 0.60 |
+| `lz4` *(new)* | 31.4 MB | −46% | 0.69 | **0.52** |
+| `zstd` *(new)* | **19.7 MB** | **−66%** | 0.55 | 0.55 |
+
+### Random bytes (incompressible control)
+
+| `rdbcompression` | RDB size | vs `no` | Save CPU (s) | Load (s) |
+|---|---:|---:|---:|---:|
+| `no` | 156.9 MB | — | 0.76 | 0.88 |
+| `yes` (LZF, default) | 156.9 MB | 0% | 1.99 | 0.88 |
+| `lz4` *(new)* | 151.7 MB | −3% | **1.43** | **0.71** |
+| `zstd` *(new)* | **144.5 MB** | **−8%** | 1.77 | **0.71** |
+
+Run-to-run spread was small: every metric stayed within about 10% of its
+median, and none of the comparisons above overlap.
+
+## What the numbers say
+
+**The default is the worst option on this data.** `rdbcompression yes` roughly
+quadrupled save CPU on flat quotes and hashes and saved nothing. The values are
+just over LZF's 20-byte threshold, so it attempts every one and almost always
+gives up. The tick sorted sets show the other side: their members are under 20
+bytes, so LZF skips them entirely and costs nothing, and also saves nothing.
+Either way, per-string compression can't see the redundancy *between* keys,
+and on small-value workloads that is where all of it is.
+
+**zstd is the best trade here.** It produced files 3–4.5× smaller than the
+default while using about half its CPU on flat and hash data. Only where LZF
+does nothing at all (ticks) does zstd add CPU over the default: about 0.27 s
+per 58 MB of snapshot.
+
+**zstd beat lz4 on both size and CPU on compressible data.** That surprised
+us: the conventional wisdom, and the PR author's own testing, is that lz4 saves
+faster. On market data, zstd's much smaller output seems to more than pay for
+its extra work. On random data the expected order returns and lz4 is cheaper.
+We didn't investigate how much of this is the algorithms and how much is how
+9.2 feeds the stream to each codec.
+
+**Loading got faster, not slower.** Decompression cost no
+measurable load time. zstd files loaded 5–19% faster than uncompressed ones, and
+lz4 files 13–20% faster.
+
+**A note on "faster to load from disk".** We measured every load twice: once
+after dropping the OS page cache and once warm. On our test machine the two
+were identical, so at these file sizes loading was limited by CPU (rebuilding
+keys in memory), not by the disk. The claim that smaller files load faster
+from slow storage is plausible, but this benchmark doesn't test it. Where it
+should matter most: datasets in the hundreds of GB, throughput-capped cloud
+volumes, and restores that first download a backup from object storage.
+
+## What this means for cross-region costs
+
+The best argument for zstd is network rather than disk. Every time a replica
+needs a full sync, or a snapshot is shipped to another region for disaster
+recovery, the RDB crosses the wire, and cloud providers bill inter-region
+transfer per gigabyte. At the ratios above, a quote cache that ships a 100 GB
+snapshot with today's default would ship roughly 22–31 GB with zstd. This
+benchmark measured files on disk, not replication traffic; 9.2's separate
+`repl-compression` setting covers the replication stream itself.
+
+## Turning it on
+
+```
+rdbcompression zstd     # or lz4
+```
+
+It's a runtime setting (`CONFIG SET rdbcompression zstd`) and applies from the
+next save.
+
+- **lz4** is built into every Valkey 9.2 binary (it's vendored under `deps/`).
+- **zstd** is a build-time option: Valkey must be compiled with
+  `BUILD_ZSTD=yes` against a static libzstd 1.4.7 or newer. To check your
+  build, run `CONFIG SET rdbcompression zstd`: a build without it returns
+  "Zstandard compression is not available in this build" instead of `OK`.
+- There is no compression-level setting; 9.2 uses each codec's default
+  (level 3 for zstd).
+
+### Before you downgrade
+
+RDB files and AOF base files written with `lz4` or `zstd` can only be read by
+a Valkey version that supports streaming-compressed RDB files. Before rolling
+back to 9.1 or earlier, switch `rdbcompression` back to `yes` or `no` and run
+`BGSAVE` (and `BGREWRITEAOF` if you use AOF), so that the files on disk are
+in a format the older version understands.
+
+## Methodology and reproducing it
+
+- Valkey 9.1.0 and 9.2.2 built from source; 9.2.2 with `BUILD_ZSTD=yes`
+  (libzstd 1.5.5, vendored lz4 1.10.0).
+- GitHub Actions `ubuntu-24.04` runner: 4 vCPU Intel Xeon 6975P-C, 15 GiB RAM.
+  A shared cloud VM, not dedicated hardware: absolute times on your hardware
+  will differ, and file sizes won't.
+- `save ""`, `appendonly no`, `rdbchecksum yes`, `forkless-policy require-fork`
+  (the 9.2 default, pinned so both versions use the same fork-based save).
+- Each cell: `BGSAVE`, wall time until `rdb_bgsave_in_progress:0`, CPU from
+  `used_cpu_*` plus `used_cpu_*_children`. Each file is then loaded by a fresh
+  server (cold and warm), the time read from the `DB loaded from disk` log line,
+  and the key count checked against the original.
+- 5 repetitions per cell, median reported.
+
+Everything is in
+[ivannovick/valkey-benchmarking](https://github.com/ivannovick/valkey-benchmarking/tree/main/zstd-rdb):
+fork it, click **Run workflow**, and you get the same datasets and the same
+matrix on your own GitHub Actions minutes, or run the scripts on your own
+hardware. We'd especially like to see results from bigger datasets and slower
+storage.
+
+## Caveats
+
+- The quotes are synthetic. They were built to look like real quotes, but real
+  feeds may compress somewhat better or worse.
+- We tested small-value workloads. Data with long, repetitive strings (JSON
+  documents, for example) is where per-string LZF does work, and the gap to
+  zstd will be smaller there.
+- This is RDB files only. Replication-stream compression is a separate feature.
