@@ -87,20 +87,8 @@ We ran each value on the version that offers it:
 | `lz4` | 9.2.2 only | `rdbcompression lz4` | **New in 9.2:** whole-stream LZ4 |
 | `zstd` | 9.2.2 only | `rdbcompression zstd` | **New in 9.2:** whole-stream Zstandard (needs a `BUILD_ZSTD=yes` build) |
 
-Everything else was identical in every run:
-
-```
-save ""                         # no automatic saves; we trigger BGSAVE ourselves
-appendonly no                   # RDB only, no AOF
-rdbchecksum yes                 # checksum on (the default)
-rdb-key-save-delay 0            # no artificial save delay (the default)
-forkless-policy require-fork    # 9.2.2 only; its default, pinned so both versions save the same way
-```
-
-All other settings were left at their defaults, including the
-`hash-max-listpack-*` and `zset-max-listpack-*` encoding thresholds. The 9.1
-runs are a control: if `no` and `yes` produced different files on 9.1 and 9.2,
-something other than compression would have changed. They matched to the byte.
+All other settings were the same in every run; they are listed in the
+[appendix](#appendix-settings-held-constant).
 
 ## Why market data
 
@@ -317,8 +305,7 @@ in a format the older version understands.
 - GitHub Actions `ubuntu-24.04` runner: 4 vCPU Intel Xeon 6975P-C, 15 GiB RAM.
   A shared cloud VM, not dedicated hardware: absolute times on your hardware
   will differ, and file sizes won't.
-- `save ""`, `appendonly no`, `rdbchecksum yes`, `forkless-policy require-fork`
-  (the 9.2 default, pinned so both versions use the same fork-based save).
+- Fixed settings: see the [appendix](#appendix-settings-held-constant).
 - Each cell: `BGSAVE`, wall time until `rdb_bgsave_in_progress:0`, CPU from
   `used_cpu_*` plus `used_cpu_*_children`. Each file is then loaded by a fresh
   server (cold and warm), the time read from the `DB loaded from disk` log line,
@@ -340,3 +327,20 @@ storage.
   documents, for example) is where per-string LZF does work, and the gap to
   zstd will be smaller there.
 - This is RDB files only. Replication-stream compression is a separate feature.
+
+## Appendix: settings held constant
+
+Everything other than `rdbcompression` was identical in every run:
+
+```
+save ""                         # no automatic saves; we trigger BGSAVE ourselves
+appendonly no                   # RDB only, no AOF
+rdbchecksum yes                 # checksum on (the default)
+rdb-key-save-delay 0            # no artificial save delay (the default)
+forkless-policy require-fork    # 9.2.2 only; its default, pinned so both versions save the same way
+```
+
+All other settings were left at their defaults, including the
+`hash-max-listpack-*` and `zset-max-listpack-*` encoding thresholds. The 9.1
+runs are a control: if `no` and `yes` produced different files on 9.1 and 9.2,
+something other than compression would have changed. They matched to the byte.
