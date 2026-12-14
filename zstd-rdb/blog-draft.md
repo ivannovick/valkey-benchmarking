@@ -29,11 +29,9 @@ Every byte in the snapshot is written to disk, stored, and often sent across
 a network, so a smaller file directly lowers storage and transfer costs. The
 cost of compression is CPU time while the snapshot is written.
 
-Until 9.2, the only option was per-string LZF, which is on by default. The
-9.2 release notes say zstd "offers better compression ratios than LZ4", but
-we found no published compression ratios, CPU costs or load times for the
-new modes. This post measures all three, against the LZF default that most
-deployments run today.
+Until 9.2, the only option was per-string LZF, which is on by default. This
+post measures the compression ratio, CPU cost and load time of the new `lz4`
+and `zstd` modes, against the LZF default that most deployments run today.
 
 We used market data (stock quotes and trade histories) because it is a common
 Valkey workload in trading and risk systems, and because it is made of
