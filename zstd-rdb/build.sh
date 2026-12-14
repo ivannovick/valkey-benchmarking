@@ -30,14 +30,16 @@ build "$V91"
 build "$V92" BUILD_ZSTD=yes
 
 # Guard: the 9.2 binary must actually support zstd, or every zstd cell is fake.
-"$OUT/$V92/valkey-server" --port 0 --rdbcompression zstd --daemonize no --save "" \
+"$OUT/$V92/valkey-server" --port 7799 --bind 127.0.0.1 --save "" --daemonize no \
     --logfile "$OUT/zstd-check.log" &
 pid=$!
-sleep 1
-if ! kill -0 "$pid" 2>/dev/null; then
+for _ in $(seq 1 50); do "$OUT/$V92/valkey-cli" -p 7799 PING >/dev/null 2>&1 && break; sleep 0.1; done
+res=$("$OUT/$V92/valkey-cli" -p 7799 CONFIG SET rdbcompression zstd 2>&1 || true)
+"$OUT/$V92/valkey-cli" -p 7799 SHUTDOWN NOSAVE >/dev/null 2>&1 || true
+wait "$pid" 2>/dev/null || true
+if [ "$res" != OK ]; then
     cat "$OUT/zstd-check.log"
-    echo "FATAL: $V92 binary refuses rdbcompression zstd" >&2
+    echo "FATAL: $V92 binary refuses rdbcompression zstd: $res" >&2
     exit 1
 fi
-kill "$pid"; wait "$pid" 2>/dev/null || true
-echo "zstd check: OK"
+echo "zstd check: OK (CONFIG SET rdbcompression zstd)"
