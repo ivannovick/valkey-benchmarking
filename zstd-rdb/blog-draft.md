@@ -74,24 +74,83 @@ caches and tick stores in trading and risk systems.
 
 ## The datasets
 
-All data comes from a [generator](https://github.com/ivannovick/valkey-benchmarking/tree/main/zstd-rdb)
-with a fixed seed, so anyone can reproduce it byte for byte. It uses 13,292 real
-US ticker symbols from the Nasdaq Trader symbol directory and **synthetic**
-quotes: prices clustered under $100, penny ticks, bids and asks usually one tick
-apart, round-lot sizes, millisecond timestamps. We deliberately avoided both
-uniform random prices (which understate compression) and repeated values (which
-overstate it).
+### A 30-second primer on market data
 
-| Dataset | Shape | Keys |
-|---|---|---:|
-| **flat** | `q:AAPL:Q` → `"22.81\|22.82\|100\|500\|1765463309123"` | 2,000,000 |
-| **hash** | `quote:AAPL:Q` → `HSET bid ask bidsz asksz ts` | 2,000,000 |
-| **ticks** | `ticks:AAPL` → sorted set of 200 ticks, score = timestamp | 13,292 (2.66M members) |
-| **random** | `rnd:N` → 64 random bytes | 2,000,000 |
+- A **quote** is the current best price to buy or sell something. It has a
+  **bid** (the highest price someone will pay), an **ask** (the lowest price
+  someone will sell at), how many shares are available at each (**bid size**,
+  **ask size**), and a **timestamp**. Quotes change constantly; a system
+  typically keeps only the latest one per instrument.
+- A **tick** is one event in the history, such as a trade at a price and size
+  at a moment in time. A **tick history** is the list of recent ticks for a
+  symbol, in time order.
+- An **instrument** is anything that gets quoted. Here that is a stock on a
+  particular exchange (Apple trades on Nasdaq, NYSE Arca and others, each with
+  its own quote), or a listed option contract.
 
-Flat and hash cover the same instruments: every symbol on 12 venues
-(~160k equity quotes), then OCC-format option contracts
-(`AAPL  251219C00190000`) written off the same roots.
+Trading and risk systems use Valkey for exactly this: a cache of the latest
+quote for every instrument, and short tick histories for charts and analytics.
+
+### The four datasets
+
+The first two hold **the same 2 million quotes**, stored two different ways.
+That lets us see how the *shape* of the data in Valkey affects compression,
+not just its content.
+
+**1. Flat quotes: one string per quote.** The whole quote is packed into a
+single text value, fields separated by `|`:
+
+```
+SET q:AAPL:Q "187.42|187.43|300|500|1765463309123"
+          #   bid    ask    bid ask  timestamp (ms)
+          #                 size size
+```
+
+This is the simplest way to cache a quote: one key, one small string (about
+32 bytes). Two million of them is two million small strings.
+
+**2. Quote hashes: one hash per quote, one field per value.** The same quote
+stored as a Valkey hash, so each field can be read or updated on its own:
+
+```
+HSET quote:AAPL:Q bid 187.42 ask 187.43 bidsz 300 asksz 500 ts 1765463309123
+```
+
+Valkey stores a small hash like this as a single compact block (a "listpack"),
+and whole numbers such as sizes and timestamps as binary integers rather than
+text.
+
+**3. Ticks: a time-ordered history per symbol.** For each of 13,292 symbols, a
+sorted set holding its last 200 ticks. The score is the timestamp, so ticks
+come back in time order, and each member is `price|size|sequence`:
+
+```
+ZADD ticks:AAPL 1765463291225 "187.42|100|0" 1765463291603 "187.41|1000|1" ...
+```
+
+That's fewer keys (13,292), but each one is big: 200 entries, 2.66 million
+in total.
+
+**4. Random: the control.** 2 million keys of 64 random bytes each. Random data
+can't be compressed, so this shows the floor: what compression costs when
+there's nothing to gain.
+
+### Where the data comes from
+
+The symbols are real: 13,292 US tickers from the Nasdaq Trader symbol
+directory. Each stock is quoted on 12 exchanges (about 160,000 quotes), and
+the rest of the 2 million are option contracts written on the same stocks,
+named in the standard OCC format (`AAPL  251219C00190000` = an AAPL call at
+$190 expiring 19 Dec 2025).
+
+The prices are **synthetic**, from a
+[generator](https://github.com/ivannovick/valkey-benchmarking/tree/main/zstd-rdb)
+with a fixed seed, so anyone can recreate the data byte for byte. It's built to
+look like real quotes: most prices under $100, moving in pennies, bid and ask
+usually one cent apart, share sizes in round lots of 100, timestamps a few
+milliseconds apart. Fully random prices would make compression look worse than
+it really is; repeating the same values would make it look better. (The
+AAPL prices in the examples above are illustrative.)
 
 ## Results
 
