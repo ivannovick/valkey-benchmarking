@@ -18,6 +18,33 @@ it costs in CPU, whether it changes load time, and how it compares with the
 LZF default most deployments run today. So we measured it on a workload where
 we expected the difference to be largest: market data.
 
+## What we varied
+
+Exactly one Valkey setting changed between test cases: `rdbcompression`.
+We ran each value on the version that offers it:
+
+| Test case | Version | Setting | What it does |
+|---|---|---|---|
+| `no` | 9.1.0 and 9.2.2 | `rdbcompression no` | No compression |
+| `yes` | 9.1.0 and 9.2.2 | `rdbcompression yes` | Per-string LZF on strings longer than 20 bytes (the default in both versions) |
+| `lz4` | 9.2.2 only | `rdbcompression lz4` | **New in 9.2:** whole-stream LZ4 |
+| `zstd` | 9.2.2 only | `rdbcompression zstd` | **New in 9.2:** whole-stream Zstandard (needs a `BUILD_ZSTD=yes` build) |
+
+Everything else was identical in every run:
+
+```
+save ""                         # no automatic saves; we trigger BGSAVE ourselves
+appendonly no                   # RDB only, no AOF
+rdbchecksum yes                 # checksum on (the default)
+rdb-key-save-delay 0            # no artificial save delay (the default)
+forkless-policy require-fork    # 9.2.2 only; its default, pinned so both versions save the same way
+```
+
+All other settings were left at their defaults, including the
+`hash-max-listpack-*` and `zset-max-listpack-*` encoding thresholds. The 9.1
+runs are a control: if `no` and `yes` produced different files on 9.1 and 9.2,
+something other than compression would have changed. They matched to the byte.
+
 ## TL;DR
 
 On 2 million market-data quotes:
