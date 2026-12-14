@@ -280,14 +280,6 @@ We didn't investigate how much of this is the algorithms and how much is how
 measurable load time. zstd files loaded 5–19% faster than uncompressed ones, and
 lz4 files 13–20% faster.
 
-**A note on "faster to load from disk".** We measured every load twice: once
-after dropping the OS page cache and once warm. On our test machine the two
-were identical, so at these file sizes loading was limited by CPU (rebuilding
-keys in memory), not by the disk. The claim that smaller files load faster
-from slow storage is plausible, but this benchmark doesn't test it. Where it
-should matter most: datasets in the hundreds of GB, throughput-capped cloud
-volumes, and restores that first download a backup from object storage.
-
 ## What this means for cross-region costs
 
 The best argument for zstd is network rather than disk. Every time a replica
