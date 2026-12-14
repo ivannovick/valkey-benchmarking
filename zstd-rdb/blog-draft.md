@@ -304,14 +304,6 @@ next save.
 - There is no compression-level setting; 9.2 uses each codec's default
   (level 3 for zstd).
 
-### Before you downgrade
-
-RDB files and AOF base files written with `lz4` or `zstd` can only be read by
-a Valkey version that supports streaming-compressed RDB files. Before rolling
-back to 9.1 or earlier, switch `rdbcompression` back to `yes` or `no` and run
-`BGSAVE` (and `BGREWRITEAOF` if you use AOF), so that the files on disk are
-in a format the older version understands.
-
 ## Methodology and reproducing it
 
 - Valkey 9.1.0 and 9.2.2 built from source; 9.2.2 with `BUILD_ZSTD=yes`
