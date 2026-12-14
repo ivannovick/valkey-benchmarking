@@ -315,11 +315,6 @@ next save.
 - GitHub Actions `ubuntu-24.04` runner: 4 vCPU Intel Xeon 6975P-C, 15 GiB RAM.
   A shared cloud VM, not dedicated hardware: absolute times on your hardware
   will differ, and file sizes won't.
-- Fixed settings: see the appendix.
-- Each cell: `BGSAVE`, wall time until `rdb_bgsave_in_progress:0`, CPU from
-  `used_cpu_*` plus `used_cpu_*_children`. Each file is then loaded by a fresh
-  server, the time read from the `DB loaded from disk` log line, and the key
-  count checked against the original.
 - 5 repetitions per cell, median reported.
 
 Everything is in
