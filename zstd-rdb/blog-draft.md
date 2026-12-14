@@ -50,11 +50,8 @@ In plain terms, here is what we found when Valkey saved a snapshot of
   best option Valkey 9.1 offers: its only other choice is no compression. The default compresses
   each value separately, and a single stock quote is too short to compress,
   so Valkey tries, fails, and stores it as is.
-- **That failed attempt isn't free.** Saving with the default took about four
-  times as much processor (CPU) time as saving with no compression at all:
-  2.3 seconds instead of 0.6.
 - **zstd was both smaller and cheaper than the default.** It used about half
-  the processor time of the default (1.2 seconds) and produced a file a third
+  the processor (CPU) time of the default (1.2 seconds instead of 2.3) and produced a file a third
   the size. zstd compresses the whole file at once, so it can find the
   patterns that repeat across millions of quotes: the same ticker symbols,
   similar prices, timestamps that start with the same digits.
